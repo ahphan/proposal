@@ -1,7 +1,7 @@
 import numpy as np
 import gym
 import copy
-#import matplotlib.pyplot as plt
+import matplotlib.pyplot as plt
 #import seaborn as sns
 import time
 
@@ -156,8 +156,8 @@ with open('listfile.txt', 'w') as filehandle:
 
 #sns.set(style='darkgrid')
 #sns.set(font_scale=1.5)
-#plt.figure(figsize=(15, 7.5))
-#plt.plot(sum_list)
-#plt.xlabel('episode num')
-#plt.ylabel('points')
-#plt.show()
+# plt.figure(figsize=(15, 7.5))
+# plt.plot(sum_list)
+# plt.xlabel('episode num')
+# plt.ylabel('points')
+# plt.show()

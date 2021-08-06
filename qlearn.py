@@ -1,14 +1,15 @@
 import numpy as np
 import matplotlib.pyplot as plt
 import gym
+import pandas as pd
 import random
-from IPython.display import clear_output
+#from IPython.display import clear_output
 from taxiWorld import taxiWorld
 from time import sleep
 
 # CREATE THE ENVIRONMENT
 #env = gym.make("Taxi-v3")
-env = taxiWorld(20,20)
+env = taxiWorld(15,15)
 action_size = env.action_space.n
 state_size = env.observation_space.n
 print("Action space size: ", action_size)
@@ -69,64 +70,59 @@ for episode in range(train_episodes):
 
 print("Training score over time: " + str(sum(training_rewards) / train_episodes))
 
-with open('listfile.txt', 'w') as filehandle:
-    for listitem in training_rewards:
-        filehandle.write('%s\n' % listitem)
 
-x = range(train_episodes)
+def calcAvg(rewards):
+    avgR = []
+    j = 0
+    while j <= len(rewards)+1:
+        avgR.append(np.mean(rewards[j:j + 20]))
+        j = j + 20
+
+    return avgR
+
+df = pd.DataFrame(calcAvg(training_rewards))
+df.to_csv(r'results/qlearn-15x15.csv')
+#x = range(train_episodes)
 plt.plot(training_rewards)
 plt.xlabel('episode')
 plt.ylabel('Training cumulative reward')
 #plt.savefig('plots/Q-learning_discounted_reward_learning_rate_epsilon_policy.png', dpi=300)
 plt.show()
 
-# TEST PHASE
+# # TEST PHASE
+#
+#
+# test_rewards = []
+# frames = []  # for animation
+#
+# for episode in range(test_episodes):
+#     state = env.reset()
+#     cumulative_test_rewards = 0
+#     print("****************************************************")
+#     print("EPISODE ", episode)
+#
+#     for step in range(max_steps):
+#         env.render()  # UNCOMMENT IT IF YOU WANT TO SEE THE AGENT PLAYING
+#         # Take the action (index) that have the maximum expected future reward given that state
+#         action = np.argmax(Q[state, :])
+#         new_state, reward, done, info = env.step(action)
+#         cumulative_test_rewards += reward
+#         state = new_state
+#
+#         # Put each rendered frame into dict for animation
+#         frames.append({
+#             'frame': env.render(mode='ansi'),
+#             'state': state,
+#             'action': action,
+#             'reward': reward
+#         }
+#         )
+#
+#         if done:
+#             print("Cumulative reward for episode {}: {}".format(episode, cumulative_test_rewards))
+#             break
+#     test_rewards.append(cumulative_test_rewards)
+#
+# env.close()
+# print("Test score over time: " + str(sum(test_rewards) / test_episodes))
 
-
-test_rewards = []
-frames = []  # for animation
-
-for episode in range(test_episodes):
-    state = env.reset()
-    cumulative_test_rewards = 0
-    print("****************************************************")
-    print("EPISODE ", episode)
-
-    for step in range(max_steps):
-        env.render()  # UNCOMMENT IT IF YOU WANT TO SEE THE AGENT PLAYING
-        # Take the action (index) that have the maximum expected future reward given that state
-        action = np.argmax(Q[state, :])
-        new_state, reward, done, info = env.step(action)
-        cumulative_test_rewards += reward
-        state = new_state
-
-        # Put each rendered frame into dict for animation
-        frames.append({
-            'frame': env.render(mode='ansi'),
-            'state': state,
-            'action': action,
-            'reward': reward
-        }
-        )
-
-        if done:
-            print("Cumulative reward for episode {}: {}".format(episode, cumulative_test_rewards))
-            break
-    test_rewards.append(cumulative_test_rewards)
-
-env.close()
-print("Test score over time: " + str(sum(test_rewards) / test_episodes))
-
-
-def print_frames(frames):
-    for i, frame in enumerate(frames):
-        clear_output(wait=True)
-        print(frame['frame'].getvalue())
-        print(f"Timestep: {i + 1}")
-        print(f"State: {frame['state']}")
-        print(f"Action: {frame['action']}")
-        print(f"Reward: {frame['reward']}")
-        sleep(.1)
-
-
-print_frames(frames)

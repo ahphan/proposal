@@ -3,7 +3,8 @@ from collections import deque
 import operator
 import copy
 import gym
-#import matplotlib.pyplot as plt
+import matplotlib.pyplot as plt
+import maxq
 #import seaborn as sns
 
 class Agent:
@@ -205,7 +206,7 @@ def eval(agent, a, s):
 
 def maxQ_Q(agent, i, s):
     seq = deque()
-    env.render()
+    #env.render()
     if agent.done:
         i = 11  # end recursion
     agent.done = False
@@ -253,9 +254,32 @@ def maxQ_Q(agent, i, s):
 
             seq.extendleft(childSeq)
             s = agent.new_s
-            env.render()
+            #env.render()
         return seq
 
+    def MAXQ_0(self, i, s):  # i is action number
+        if self.done:
+            i = 11  # to end recursion
+        self.done = False
+        if self.is_primitive(i):
+            self.new_s, r, self.done, _ = copy.copy(self.env.step(i))
+            #env.render()
+            self.r_sum += r
+            self.num_of_ac += 1
+            self.V[i, s] = (1 - self.alpha) * self.V[i, s] + self.alpha * r
+            return 1
+        elif i <= self.root:
+            count = 0
+
+            while not self.is_terminal(i, self.done):  # a is new action num
+                a = self.greed_act(i, s)
+                N = self.MAXQ_0(a, s)
+                self.V_copy = self.V.copy()
+                evaluate_res = self.evaluate(i, self.new_s) # observe result state s' - so the value of performing (i, s)
+                self.C[i, s, a] = (1 - self.alpha) * self.C[i, s, a] + self.alpha * self.gamma ** N * evaluate_res
+                count += N
+                s = self.new_s
+            return count
 
 # Main
 def run_game(env, trails, episodes, alpha, gamma):
@@ -283,19 +307,8 @@ def run_game(env, trails, episodes, alpha, gamma):
             # algorithm
             maxQ_Q(taxi_agent, taxi_agent.root, env.s)  # start with root node (0) and starting state s_0 (0)
             sum_list.append(taxi_agent.get_reward_sum())
-            # add average reward
-            #avgReward[count] = taxi_agent.get_reward_sum()
-            #avgStep[count] = taxi_agent.step
 
             count += 1
-
-            # average of 10 rewards and add to result
-            #if count >= 10:
-            #    result[i][int(j / 10)] = (np.average(avgReward), np.average(avgStep))
-            #    #result[i] = (np.average(avgReward), np.average(avgStep))
-            #    avgReward = np.zeros(10)
-            #    avgStep = np.zeros(10)
-            #    count = 0
 
             # print status
             if j % 1000 == 0:
@@ -303,8 +316,9 @@ def run_game(env, trails, episodes, alpha, gamma):
 
             taxi_agent.episode += 1
 
-    #np.save(".\saves\maxqq_{}_{}".format(trails, episodes), result)
     return sum_list
+
+rlist = maxq
 
 env = gym.make("Taxi-v3")
 # max steps
@@ -321,8 +335,9 @@ gamma = 0.9
 out = run_game(env,trails,maxq_episodes,alpha,gamma)
 #sns.set(style='darkgrid')
 #sns.set(font_scale=1.5)
-#plt.figure(figsize=(15, 7.5))
-#plt.plot(out)
-#plt.xlabel('episode num')
-#plt.ylabel('points')
-#plt.show()
+plt.figure(figsize=(15, 7.5))
+plt.plot(out,'b')
+plt.plot(rlist.sum_list,'r')
+plt.xlabel('episode num')
+plt.ylabel('points')
+plt.show()

@@ -1,33 +1,53 @@
 import numpy as np
-import random
+import math
 import matplotlib.pyplot as plt
 import gym
-import math
+import random
+#from IPython.display import clear_output
+from time import sleep
 from taxiWorld import taxiWorld
 
-#env = gym.make("Taxi-v3").env
-env = taxiWorld(5,5)
+# CREATE THE ENVIRONMENT
+#env = gym.make("Taxi-v3")
+width = 25
+height = 25
+env = taxiWorld(width,height)
 action_size = env.action_space.n
 state_size = env.observation_space.n
+print("Action space size: ", action_size)
+print("State space size: ", state_size)
 
-# INITIALISE Q TABLE TO ZERO
-Q = np.zeros((state_size, action_size))
 
+
+# HYPERPARAMETERS
+train_episodes = 5000 # Total train episodes
+test_episodes = 100  # Total test episodes
+max_steps = 1000  # Max steps per episode
+alpha = 0.1  # Learning rate
+gamma = 0.9  # Discounting rate
+
+# EXPLORATION / EXPLOITATION PARAMETERS
+epsilon = 1  # Exploration rate
+max_epsilon = 1  # Exploration probability at start
+min_epsilon = 0.01  # Minimum exploration probability
+decay_rate = 0.01  # Exponential decay rate for exploration prob
+
+# PSO PARAMETERS
 lowB = 0 #lower boundary of search space
-highB = 4 #upper boundary of search space
+highB = height-1 #upper boundary of search space
 personalFactor = 2.0
 socialFactor = 2.0
 maxIter = 10000
 #populationSize = 30
 vMax = 5
 inertiaW = np.random.uniform(2.45, 2.6)
+dsrcDist = 300/500 #meters
+cv2xDist = 390/500 #meters (30% more than dsrc)
+populationSize = 25
 
-alpha = 0.1  # Learning rate
-gamma = 0.9  # Discounting rate
-#epsilon = 1  # Exploration rate
-max_epsilon = 1  # Exploration probability at start
-min_epsilon = 0.01  # Minimum exploration probability
-decay_rate = 0.01  # Exponential decay rate for exploration prob
+# TRAINING PHASE
+training_rewards = []  # list of rewards
+
 class Particle():
     def __init__(self, x, y, encoded, velocity):
         self.pos = [x, y]
@@ -78,85 +98,132 @@ def particleSwarmOptimization(particle,swarm):
     particle.encodedPos = nextState
 
     env.s = particle.encodedPos
-    #env.render()
 
-    # check if personal best reward
-    if particle.bestReward < reward:
-        particle.bestPos = particle.pos.copy()
-        particle.bestEncodedPos = particle.encodedPos
-        particle.bestReward = reward
+def psolocal(mainPart,particle):
+    r1 = np.random.uniform(0, 3)
 
-        # check if global best reward
-        if swarm.bestReward < reward:
-            swarm.bestPos = particle.pos.copy()
-        swarm.bestEncodedPos = particle.encodedPos
-        swarm.bestReward = reward
+    personalCo = personalFactor * r1 * math.sqrt(abs((mainPart.pos[0] - particle.pos[0]) + (mainPart.pos[1] - particle.pos[1])))
+    newVelocity = inertiaW * particle.velocity + personalCo
 
-        particle.cumulativeReward += reward
+    if newVelocity > vMax:
+        particle.velocity = np.random.randint(0, 6)
+    elif newVelocity < 0:
+        particle.velocity = np.random.randint(0, 6)
+    else:
+        particle.velocity = round(newVelocity)
+
+    return particle.velocity
+
+class swarmlocal():
+    def __init__(self, element,mainPart):
+        self.particles = [] #List of particles in the swarm
+        self.bestPos = None #Best particle of the swarm
+        self.bestReward = -1 #maybe set to none?
+        mainX, mainY, pickUp, dropOff = env.decode(env.r, env.c, mainPart.encodedPos)
+
+        for i in range(element):
+            x = round(np.random.randint(-2, 2))
+            while mainX+x < lowB or mainX+x > highB:
+                x = round(np.random.randint(-2, 2))
+            y = round(np.random.randint(-2, 2))
+            while mainY+y < lowB or mainY+y > highB:
+                y = round(np.random.randint(-2, 2))
+            encodedPos = env.encode(env.r, env.c, mainX+x, mainY+y, pickUp, dropOff)
+            velocity = round(np.random.randint(0, 6)) # pick an action
+            particle = Particle(mainX+x, mainY+y, encodedPos, velocity)
+            env.s = particle.encodedPos
+
+            self.particles.append(particle)
+
+    def lpso(self,particles,mainPart,Q):
+        Qvals = []
+        for lpar in particles:
+            env.s = lpar.encodedPos
+            state = env.s
+            new_state, reward, done, info = env.step(lpar.velocity)
+
+            # Update the Q table using the Bellman equation: Q(s,a):= Q(s,a) + lr [R(s,a) + gamma * max Q(s',a') - Q(s,a)]
+            Q[state, lpar.velocity] = Q[state, lpar.velocity] + alpha * (reward + gamma * np.max(Q[new_state, :]) - Q[state, lpar.velocity])
+            #cumulative_training_rewards += reward  # increment the cumulative reward
+            Qvals.append(Q[state, lpar.velocity])
+            state = new_state  # Update the state
+
+            # UPDATE PARTICLE
+            x, y, passPick, passDrop = env.decode(env.r, env.c,new_state)  # decode new state so can update position
+            lpar.pos = [x, y]  # update position coordinates
+            lpar.encodedPos = new_state  # update encoded position
+            lpar.cumulativeReward += reward
+
+        maxi = Qvals.index(np.max(Qvals))
+        part = self.particles[maxi]
+            #env.s = lpar.encodedPos
+        return psolocal(mainPart, part)
 
 
-def QPSO(populationSize):
-    train_episodes = 500
-    max_steps = 1000
-    currIter = 1
-    trainingRewards = []
+
+
+def QPSO(populationSize,dsrc,cv2x,ls,opt):
     epsilon = 1
+    training_rewards = []
+    # INITIALISE Q TABLE TO ZERO
+    Q = np.zeros((state_size, action_size))
 
     for episode in range(train_episodes):
+        env.reset()  # Reset the environment
+        cumulative_training_rewards = 0
+
         pickUp = round(np.random.randint(0, 4))
         dropOff = round(np.random.randint(0, 4))
         while dropOff == pickUp:
             dropOff = round(np.random.randint(0, 4))
 
-        #print("Pick up: ", pickUp)
-        #print("Drop off: ", dropOff)
-
         swarm = Swarm(populationSize, pickUp, dropOff)
         completedSwarm = []
-        env.s = swarm.particles[0].encodedPos
-       # env.printOut()
 
-
-        cumulativeReward = 0
-        step = 1
-        #while step < max_steps and len(swarm.particles) != 0:
         for step in range(max_steps):
             env.reset()
             count = 0
 
             for particle in swarm.particles:
-
-                env.s = particle.encodedPos
-                #print("Particle ", count+1)
-                #env.printOut()
-
+                # Choose an action (a) among the possible states (s)
                 exp_exp_tradeoff = random.uniform(0, 1)  # choose a random number
-
+                env.s = particle.encodedPos
+                state = env.s
                 # If this number > epsilon, select the action corresponding to the biggest Q value for this state (Exploitation)
                 if exp_exp_tradeoff > epsilon:
-                    action = np.argmax(Q[env.s, :])
+                    action = np.argmax(Q[state, :])
                     # Else choose a random action (Exploration)
                 else:
-                    action = env.action_space.sample()
+                    #env.printOut()
+                    if ls:
+                        lswarm = swarmlocal(6, particle)
+                        action = lswarm.lpso(lswarm.particles,particle,Q)
+                        env.s = particle.encodedPos
+                        state = env.s
+                    else:
+                        action = env.action_space.sample()
 
-                particle.velocity = action
-                nextState, reward, done, info = env.step(particle.velocity)
+                # Perform the action (a) and observe the outcome state(s') and reward (r)
+                new_state, reward, done, info = env.step(action)
 
-
-                Q[env.s, action] = Q[env.s, action] + alpha * (reward + gamma * np.max(Q[nextState, :]) - Q[env.s, action])
-                cumulativeReward += reward
-                x, y, passPick, passDrop = env.decode(env.r, env.c, nextState)  # decode new state so can update position
+                # Update the Q table using the Bellman equation: Q(s,a):= Q(s,a) + lr [R(s,a) + gamma * max Q(s',a') - Q(s,a)]
+                Q[state, action] = Q[state, action] + alpha * (
+                            reward + gamma * np.max(Q[new_state, :]) - Q[state, action])
+                cumulative_training_rewards += reward  # increment the cumulative reward
+                state = new_state  # Update the state
+                #env.printOut()
+                # UPDATE PARTICLE
+                x, y, passPick, passDrop = env.decode(env.r, env.c,
+                                                      new_state)  # decode new state so can update position
                 particle.pos = [x, y]  # update position coordinates
-                particle.encodedPos = nextState  # update encoded position
+                particle.encodedPos = new_state  # update encoded position
                 particle.cumulativeReward += reward
 
                 env.s = particle.encodedPos
-                #env.printOut()
 
+                # If we reach the end of the episode
                 if done:
-                    break
-
-                    particle.completed = currIter  # Set number of epsiodes it took to complete
+                    #print("Cumulative reward for episode {}: {}".format(episode, cumulative_training_rewards))
 
                     if swarm.bestReward < reward:
                         swarm.bestPos = particle.pos.copy()
@@ -165,60 +232,172 @@ def QPSO(populationSize):
 
                     completedSwarm.append(swarm.particles.pop(count))  # Remove it from the swarm
 
-                    # Set count back by one
-                    for otherParticle in swarm.particles:  # For each particle, perform PSO for one step
+            if step % opt == 0:       # Set count back by o ne
+                for otherParticle in swarm.particles:  # For each particle, perform PSO for one step
+                        # Each square is 300 meters
+                    if dsrc:
+                        xdiff = (swarm.bestPos[0]-otherParticle.pos[0])^2
+                        ydiff = (swarm.bestPos[1]-otherParticle.pos[1])^2
+                        dist = math.sqrt(abs(xdiff + ydiff))
+
+                        if dist <= dsrcDist:
+                            particleSwarmOptimization(otherParticle, swarm)
+                    elif cv2x:
+                        xdiff = (swarm.bestPos[0] - otherParticle.pos[0]) ^ 2
+                        ydiff = (swarm.bestPos[1] - otherParticle.pos[1]) ^ 2
+                        dist = math.sqrt(abs(xdiff + ydiff))
+
+                        if dist <= cv2xDist:
+                            particleSwarmOptimization(otherParticle, swarm)
+                    else:
                         particleSwarmOptimization(otherParticle, swarm)
+                    count += 1
 
-                step += 1
-                count += 1
-            if done:
-                break
+                if done:
+                    break
+        # Reduce epsilon (because we need less and less exploration)
         epsilon = min_epsilon + (max_epsilon - min_epsilon) * np.exp(-decay_rate * episode)
-        currIter += 1
-        trainingRewards.append(cumulativeReward)
+
+        # append the episode cumulative reward to the list
+        training_rewards.append(cumulative_training_rewards/populationSize)
+        if (episode % 1000 == 0):
+            print('already made', episode, 'episodes')
+
+    print("Training score over time: " + str(sum(training_rewards) / train_episodes))
+
+    with open('listfile.txt', 'w') as filehandle:
+        for listitem in training_rewards:
+            filehandle.write('%s\n' % listitem)
+
+    return training_rewards
+    #x = range(train_episodes)
+    #plt.plot(training_rewards)
+    #plt.xlabel('episode')
+    #plt.ylabel('Training cumulative reward')
+    # plt.savefig('plots/Q-learning_discounted_reward_learning_rate_epsilon_policy.png', dpi=300)
+
+def Qlearn():
+    epsilon = 1
+    training_rewards = []
+    Q = np.zeros((state_size, action_size))
+
+    for episode in range(train_episodes):
+        state = env.reset()  # Reset the environment
+        cumulative_training_rewards = 0
+
+        for step in range(1000):
+            # Choose an action (a) among the possible states (s)
+            exp_exp_tradeoff = random.uniform(0, 1)  # choose a random number
+
+            # If this number > epsilon, select the action corresponding to the biggest Q value for this state (Exploitation)
+            if exp_exp_tradeoff > epsilon:
+                action = np.argmax(Q[state, :])
+                # Else choose a random action (Exploration)
+            else:
+                action = env.action_space.sample()
+
+            # Perform the action (a) and observe the outcome state(s') and reward (r)
+            new_state, reward, done, info = env.step(action)
+
+            # Update the Q table using the Bellman equation: Q(s,a):= Q(s,a) + lr [R(s,a) + gamma * max Q(s',a') - Q(s,a)]
+            Q[state, action] = Q[state, action] + alpha * (reward + gamma * np.max(Q[new_state, :]) - Q[state, action])
+            cumulative_training_rewards += reward  # increment the cumulative reward
+            state = new_state  # Update the state
+
+            # If we reach the end of the episode
+            if done == True:
+                break
+
+        # Reduce epsilon (because we need less and less exploration)
+        epsilon = min_epsilon + (max_epsilon - min_epsilon) * np.exp(-decay_rate * episode)
+
+        if (episode % 1000 == 0):
+            print('already made', episode, 'episodes')
+        # append the episode cumulative reward to the list
+        training_rewards.append(cumulative_training_rewards)
+    return training_rewards
+
+    # TEST PHASE
+
+    test_rewards = []
+    frames = []  # for animation
+
+    for episode in range(test_episodes):
+        state = env.reset()
+        cumulative_test_rewards = 0
+        print("****************************************************")
+        print("EPISODE ", episode)
+
+        for step in range(max_steps):
+            env.render()  # UNCOMMENT IT IF YOU WANT TO SEE THE AGENT PLAYING
+            # Take the action (index) that have the maximum expected future reward given that state
+            action = np.argmax(Q[state, :])
+            new_state, reward, done, info = env.step(action)
+            cumulative_test_rewards += reward
+            state = new_state
+
+            # Put each rendered frame into dict for animation
+            frames.append({
+                'frame': env.render(mode='ansi'),
+                'state': state,
+                'action': action,
+                'reward': reward
+            }
+            )
 
 
-    if (currIter == maxIter):
-        print("Max number of epsiodes reached")
-        print("Particles left: ", len(swarm.particles))
-    else:
-        print("All Particles were dropped off!")
-        print("Total episodes: ", currIter)
-
-    total = 0
-    for item in completedSwarm:
-        total += item.cumulativeReward/item.completed
-    print("Average Reward: ", sum(trainingRewards)/(currIter))
-    x = range(currIter-1)
-
-    plt.plot(trainingRewards)
-    plt.xlabel('episode')
-    plt.ylabel('Training cumulative reward')
-    plt.show()
-
- # set up pick up and drop off location
+        test_rewards.append(cumulative_test_rewards)
 
 
-QPSO(1)
+    env.close()
+    print("Test score over time: " + str(sum(test_rewards) / test_episodes))
 
-#state = env.reset()
-#env.printOut()
-#done = False
-#total_reward = 0
-#while(done == False):
-    #action = np.argmax(Q[state,:]) # Choose best action (Q-table)
-    #state, reward, done, info = env.step(action) # Take action
-    #env.printOut()
-    #total_reward += reward
-#total = []
-#for i in range(0,10):
-#    total.append(QPSO(15))
+    def print_frames(frames):
+        for i, frame in enumerate(frames):
+            clear_output(wait=True)
+            print(frame['frame'].getvalue())
+            print(f"Timestep: {i + 1}")
+            print(f"State: {frame['state']}")
+            print(f"Action: {frame['action']}")
+            print(f"Reward: {frame['reward']}")
+            sleep(.1)
 
-#avg_reward = 0
-#avg_episodes =0
-#for i in range(0, len(total)):
-#    avg_reward += total[i][0]
-#    avg_episodes += total[i][1]
-#print('------------------------------')
-#print("Average reward: ", avg_reward/10)
-#print("Average episodes: ", avg_episodes/10)
+    print_frames(frames)
+
+def calcAvg(rewards):
+    avgR = []
+    j = 0
+    while j <= len(rewards)+1:
+        avgR.append(np.mean(rewards[j:j + 20]))
+        j = j + 20
+
+
+    return avgR
+
+#dReward = QPSO(populationSize,1,0)
+#qReward = Qlearn()
+
+
+totRewards = []
+for j in range(1,2):
+    i = 1
+    rewards = []
+    for k in range(1,4):
+        while i < 200:
+            qReward = QPSO(populationSize,0,0,0,i)
+            rewards.append(sum(qReward)/train_episodes)
+            i = i + 10
+    totRewards.append(rewards)
+print(totRewards)
+#qpReward = QPSO(populationSize,0,0,1)
+#del(training_rewards)
+
+
+#plt.plot(qReward,'b')
+#plt.plot(qReward,'r')
+#plt.plot(qpReward,'g')
+plt.plot(range(1,len(totRewards[0])*11,11),totRewards[0])
+
+plt.xlabel('Steps')
+plt.ylabel('Average training reward')
+plt.show()

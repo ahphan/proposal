@@ -2,7 +2,10 @@ import gym
 from gym import envs
 import numpy as np
 import time
+import pandas as pd
 import math
+from taxiWorld import taxiWorld
+
 
 # Things to add: Maybe add a new reward for picking up the person and dropping off?
 # Add in average cumulative reward?
@@ -17,12 +20,11 @@ import math
 # 4: picking up
 # 5: dropping off
 
-lowB = 0 #lower boundary of search space
-highB = 4 #upper boundary of search space
+
 personalFactor = 2.0
 socialFactor = 2.0
 maxIter = 10000
-populationSize = 25
+populationSize = 5
 vMax = 5
 
 
@@ -53,7 +55,7 @@ class Swarm():
         for i in range(element):
             x = round(np.random.randint(lowB, highB+1))
             y = round(np.random.randint(lowB, highB+1))
-            encodedPos = env.encode(x, y, pickUp, dropOff)
+            encodedPos = env.encode(env.r,env.c,x, y, pickUp, dropOff)
             velocity = round(np.random.randint(0, 6)) # pick an action
             particle = Particle(x, y, encodedPos, velocity)
             self.particles.append(particle)
@@ -63,11 +65,11 @@ class Swarm():
                 self.bestPos = particle.pos.copy()
 
 def particleSwarmOptimization():
-    env = gym.make("Taxi-v3").env
+    env = taxiWorld(width, height)
     inertiaW = np.random.uniform(2.45, 2.6)
     #inertiaW = 2.51
-    print(inertiaW)
-
+    #print(inertiaW)
+    trainingRewards=[]
     swarm = Swarm(populationSize)
     completedSwarm = []
     currIter = 0
@@ -76,8 +78,8 @@ def particleSwarmOptimization():
         for particle in swarm.particles:
             env.reset()
             env.s = particle.encodedPos
-            print("PARTICLE ", count + 1)
-            env.render()
+            #print("PARTICLE ", count + 1)
+            #env.render()
 
             #r1 = np.random.uniform(0, 1.16)
             #r2 = np.random.uniform(0, 1.16)
@@ -97,12 +99,12 @@ def particleSwarmOptimization():
                 particle.velocity = round(newVelocity)
 
             nextState, reward, done, info = env.step(particle.velocity) #perform action
-            x, y, passPick, passDrop = env.decode(nextState) # decode new state so can update position
+            x, y, passPick, passDrop = env.decode(env.r,env.c,nextState) # decode new state so can update position
             particle.pos = [x, y] # update position
             particle.encodedPos = nextState
 
             env.s = particle.encodedPos
-            env.render()
+            #env.render()
 
             # check if personal best reward
             if particle.bestReward < reward:
@@ -129,8 +131,10 @@ def particleSwarmOptimization():
 
         currIter += 1
         #print(currIter)
-
-
+        totalSum = 0
+        for part in swarm.particles:
+            totalSum = totalSum + part.cumulativeReward
+        trainingRewards.append(totalSum/populationSize)
     if (currIter == maxIter):
         print("Max number of epsiodes reached")
         print("Particles left: ", len(swarm.particles))
@@ -140,17 +144,22 @@ def particleSwarmOptimization():
     total = 0
     for item in completedSwarm:
         total += item.cumulativeReward/item.completed
+
     print("Average Reward: ", total/currIter)
+    return trainingRewards
 
-
-env = gym.make("Taxi-v3").env
-
+width = 5
+height = 5
+env = taxiWorld(width,height)
+lowB = 0 #lower boundary of search space
+highB = width-1 #upper boundary of search space
 print("Pick up: ", pickUp)
 print("Drop off: ", dropOff)
-particleSwarmOptimization()
+trainingRewards = particleSwarmOptimization()
 
 
-
+df = pd.DataFrame(trainingRewards)
+df.to_csv(r'results/pso-5x5.csv')
 # {action: [(probability, nextstate, reward, done}]}
 # Taxi position at (4,2) and passenger's index= 3 and drop=off location= 2
 
